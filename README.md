@@ -1,9 +1,12 @@
 # Anunnaki : les posts d’En Büyük Sır
 
 Lien : https://passcool17.github.io/anunnaki-enbuyuksir/
+Version 1.0.0 figée : https://passcool17.github.io/anunnaki-enbuyuksir-v100/
 
 ## État
-Version 1.0.0 (29 déc. 2026). PWA en HTML, CSS et JavaScript simples, sans build. Service worker `anunnaki-app-1.0.0`. Français par défaut, anglais dans « À propos ».
+Version 1.1.0 (29 déc. 2026). PWA en HTML, CSS et JavaScript simples, sans build. Service worker `anunnaki-app-1.1.0`, images dans `anunnaki-img-v1` (gardé depuis la 1.0.0). Données dans localStorage `anunnaki.v1`. Français par défaut, anglais dans « À propos ».
+
+Nouveau en 1.1.0 : ambiance sumérienne et cosmique (fond nuit lapis, étoiles fixes, or, disque ailé), grande image par chapitre (`hero` dans `data/story.json`), citations sur tablettes d’argile, rail de chronologie lumineux, narration par la voix du navigateur. Polices Cinzel et EB Garamond (OFL, `fonts/OFL.txt`).
 
 ## Source et crédit
 - Posts publics du compte X [@enbuyuksir](https://x.com/enbuyuksir) (« En Büyük Sır »), recherche `from:enbuyuksir Anunnaki` : https://x.com/search?q=from%3Aenbuyuksir%20Anunnaki
@@ -17,6 +20,7 @@ Version 1.0.0 (29 déc. 2026). PWA en HTML, CSS et JavaScript simples, sans buil
 - **Posts** : recherche, filtres par thème, tri par date (plus récents ou plus anciens), vue Fiches ou Chronologie.
 - **Favoris** gardés sur l’appareil.
 - Fiche d’un post dans un tiroir du bas, lien « Voir sur X ».
+- **Narration** : la voix du navigateur (speechSynthesis) lit chaque chapitre (titre, récit, citations) avec surlignage et défilement, pause, arrêt, vitesse et passage au chapitre suivant. Un bouton d’écoute sur chaque fiche. Choix de la voix dans « À propos » (fr-CA d’abord). S’arrête quand on change de chapitre ou d’onglet, ou quand l’app passe en arrière-plan.
 - Hors ligne : textes de l’app et images déjà vues (cache limité à 80 images).
 - Installable sur Android et iPhone.
 
@@ -34,9 +38,10 @@ Version 1.0.0 (29 déc. 2026). PWA en HTML, CSS et JavaScript simples, sans buil
 11. Aujourd’hui et le retour annoncé : 22 posts (8 cités dans le récit)
 
 ## Vérification
-`node tests/check.mjs [URL] [--shots DOSSIER]` (playwright-core et Chrome).
+`node tests/check.mjs [URL] [--shots DOSSIER]` et `node tests/narration.mjs [URL] [--lang fr|en]` (voix simulée). playwright-core et Chrome.
 
 ## Prochaines étapes
 - Ajouter les nouveaux posts de @enbuyuksir.
 - Relecture des traductions par une personne qui parle turc.
 - Textes alternatifs propres à chaque image.
+- Essayer la narration sur un vrai S20 FE.

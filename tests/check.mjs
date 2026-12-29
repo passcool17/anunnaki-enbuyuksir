@@ -43,6 +43,14 @@ for (const ch of story.chapters) {
 ok(used.size === ids.size, 'every post is in a chapter or others');
 ok(/og:image/.test(html) && /summary_large_image/.test(html), 'OG and Twitter tags');
 ok(!/data-raw/.test(sw), 'raw data not cached');
+const ver = app.match(/VERSION = '([\d.]+)'/)[1];
+ok(sw.includes("VERSION = '" + ver + "'") && html.includes('?v=' + ver), 'version matches in app, sw, html');
+for (const l of langs) ok(json('strings/' + l + '.json').version.includes(ver), l + ' version string');
+for (const ch of story.chapters) {
+  const hp = data.posts.find((x) => x.id === ch.hero);
+  ok(hp && hp.images.length && [...ch.blocks.flat(), ...ch.more].includes(ch.hero), 'hero image from its chapter ' + ch.id);
+}
+for (const x of data.posts) for (const im of x.images) ok(!(im.w === 7 && im.h === 3), 'no real image has marker size');
 
 // browser
 const req = createRequire(import.meta.url);
@@ -52,7 +60,7 @@ const args = process.argv.slice(2);
 const live = args.find((a) => a.startsWith('http'));
 const si = args.indexOf('--shots'); const shots = si >= 0 ? args[si + 1] : null;
 if (shots) fs.mkdirSync(shots, { recursive: true });
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 let srv, base = live;
 if (!base) {
   srv = http.createServer((q, r) => {
@@ -83,11 +91,23 @@ const a11y = async (n) => {
   if (!axe) return;
   await p.waitForTimeout(600);
   await p.evaluate(axe);
-  const v = await p.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] })).violations.map((x) => x.id + ':' + x.nodes[0].target));
+  const v = await p.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] })).violations.map((x) => x.id + ':' + x.nodes[0].target));
   ok(!v.length, 'axe ' + n + ' ' + v.join(', '));
 };
+await p.addInitScript(() => { window.__cls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: 'layout-shift', buffered: true }); });
 await p.goto(base);
 await p.waitForSelector('#start');
+await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(500);
+const cls = await p.evaluate(() => window.__cls);
+ok(cls <= 0.1, 'load CLS <= 0.1 (' + cls.toFixed(3) + ')');
+ok(await p.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'dark', 'dark color-scheme');
+const subLines = () => p.evaluate(() => {
+  const n = document.querySelector('.brand p'), r = document.createRange(), t = n.firstChild, lines = {};
+  for (const m of t.data.matchAll(/\S+/g)) { r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); const y = Math.round(r.getBoundingClientRect().top); lines[y] = (lines[y] || 0) + 1; }
+  return Object.values(lines);
+});
+let sl = await subLines();
+ok(sl.length === 1 || sl.at(-1) > 1, 'subtitle has no lone last word ' + sl);
 ok(await p.evaluate(() => document.documentElement.lang) === def, 'default language');
 ok(await p.isVisible('.notice'), 'notice visible');
 ok((await p.$$('.toc [data-ch]')).length === story.chapters.length, 'toc');
@@ -97,6 +117,10 @@ ok((await p.$$('.quote')).length === story.chapters[0].blocks.flat().length, 'ch
 const hrefs = await p.$$eval('.quote a', (as) => as.map((a) => a.href));
 ok(hrefs.length && hrefs.every((h) => ids.has(h.split('/').pop()) && h.startsWith('https://x.com/enbuyuksir/status/')), 'quote links');
 await p.waitForFunction(() => { const i = document.querySelector('.quote img'); return i && i.complete && i.naturalWidth > 0; });
+await p.waitForFunction(() => { const i = document.querySelector('.hero-frame img'); return i && i.complete && i.naturalWidth > 7; });
+const hc = await p.$$eval('.hero-credit a', (as) => as.map((a) => [a.textContent, a.href]));
+ok(hc.length === 2 && hc[0][0] === S.imgCredit && hc[1][0] === S.viewX && hc.every((x) => x[1].endsWith(story.chapters[0].hero)), 'hero credited and linked');
+ok(await p.$('#narr-play') !== null, 'narration player present');
 await overflow('chapter'); await taps('chapter'); await a11y('chapter'); await shot('02-chapter');
 await p.click('#next'); await p.waitForSelector('[data-chapter="2"]');
 await p.click('#toc-btn'); await p.waitForSelector('#sheet[open]'); await shot('03-toc');
@@ -124,7 +148,14 @@ const nq = parseInt(await p.textContent('.count'));
 ok(nq > 0 && nq < data.posts.length, 'search');
 await p.fill('#q', 'zzzzqqq'); await p.waitForSelector('.state');
 await p.click('.state .btn'); await p.waitForSelector('.card');
+await p.addStyleTag({ content: 'html{font-size:200% !important}' }); await p.waitForTimeout(200);
+const sortLines = await p.evaluate(() => { const l = document.querySelector('label[for=sort]'); const r = document.createRange(); r.selectNodeContents(l); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; });
+ok(sortLines <= 2, 'sort label at 200% text on ' + sortLines + ' lines');
+await overflow('200% text');
+await p.evaluate(() => document.querySelectorAll('style').forEach((s) => s.remove()));
 await p.click('[data-mode=timeline]'); await p.waitForSelector('.tl');
+const hs = await p.$$eval('h1, h2, h3', (h) => h.filter((x) => x.offsetParent).map((x) => +x.tagName[1]));
+ok(hs.every((h, i) => i === 0 || h <= hs[i - 1] + 1), 'timeline heading order');
 await overflow('timeline'); await taps('timeline'); await a11y('timeline'); await shot('06-timeline');
 await p.click('.tl [data-open]'); await p.waitForSelector('#sheet[open]');
 await taps('sheet'); await a11y('sheet'); await shot('07-sheet');
@@ -142,18 +173,33 @@ ok(await p.isVisible('#offline'), 'offline notice');
 await p.click('[data-tab=posts]'); await p.waitForSelector('.card');
 await p.waitForFunction(() => { const i = document.querySelector('.card img'); return i && i.complete && i.naturalWidth > 0; });
 ok(true, 'offline reload');
+// an image the service worker cannot provide shows the fallback text
+await p.evaluate(async () => { const c = await caches.open('anunnaki-img-v1'); for (const k of await c.keys()) await c.delete(k); });
+await p.click('.more-btn');
+await p.waitForFunction(() => document.querySelectorAll('.card').length > 12);
+await p.evaluate(() => document.querySelectorAll('.card')[13].scrollIntoView());
+await p.waitForFunction(() => [...document.querySelectorAll('.card .frame.failed .fallback')].some((f) => f.offsetParent));
+ok(await p.evaluate((s) => [...document.querySelectorAll('.card .frame.failed .fallback')].some((f) => f.textContent === s), S.imgFail), 'fallback text with service worker');
 await shot('08-offline');
 await ctx.setOffline(false);
 await p.setViewportSize({ width: 915, height: 412 });
 await p.click('[data-tab=story]'); await p.waitForSelector('.story');
 await overflow('landscape'); await shot('09-landscape');
-await p.click('[data-tab=posts]'); await p.waitForSelector('.card'); await overflow('landscape posts');
+await p.click('[data-ch="3"]'); await p.waitForSelector('[data-chapter="3"]'); await p.waitForTimeout(400);
+const proseTop = await p.evaluate(() => document.querySelector('.prose').getBoundingClientRect().top);
+const tabTop = await p.evaluate(() => document.querySelector('.tabs').getBoundingClientRect().top);
+ok(tabTop - proseTop >= 100, 'landscape chapter shows prose above fold (' + Math.round(tabTop - proseTop) + 'px)');
+await p.click('[data-tab=posts]'); await p.waitForSelector('.card'); await overflow('landscape posts'); await p.waitForTimeout(500);
+const cardTop = await p.evaluate(() => document.querySelector('.card').getBoundingClientRect().top);
+ok(tabTop - cardTop >= 80, 'landscape posts shows a card above fold (' + Math.round(tabTop - cardTop) + 'px)');
 if (langs.length > 1) {
   await p.setViewportSize({ width: 412, height: 915 });
   await p.click('#about-btn'); await p.click('#lang');
   await p.waitForFunction((d) => document.documentElement.lang !== d, def);
   await p.waitForSelector('.card, .story');
   await overflow('other lang');
+  sl = await subLines();
+  ok(sl.length === 1 || sl.at(-1) > 1, 'other lang subtitle has no lone last word ' + sl);
 }
 ok(!errs.length, 'console clean: ' + errs.slice(0, 5).join(' | '));
 await b.close(); srv?.close();

@@ -1,13 +1,15 @@
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const APP = 'anunnaki-app-' + VERSION;
 const IMG = 'anunnaki-img-v1';
 const IMG_MAX = 80;
 const Q = '?v=' + VERSION;
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css' + Q, 'js/app.js' + Q,
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css' + Q, 'js/app.js' + Q, 'js/narration.js' + Q,
   'data/posts.json' + Q, 'data/story.json' + Q, 'data/content.en.json' + Q, 'strings/en.json' + Q, 'data/content.fr.json' + Q, 'strings/fr.json' + Q,
-  'fonts/figtree-latin.woff2', 'fonts/figtree-latin-ext.woff2', 'fonts/fraunces-latin.woff2', 'fonts/fraunces-latin-ext.woff2',
+  'fonts/figtree-latin.woff2', 'fonts/figtree-latin-ext.woff2', 'fonts/cinzel.woff2', 'fonts/ebgaramond.woff2',
+  'img/stars.svg', 'img/cuneiform.svg', 'img/clay.svg', 'img/cosmos.svg',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
-const FALLBACK = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="#1d2a3a"/><g transform="translate(272 132) scale(2)" fill="none" stroke="#d9a441" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 38h40M9 38v-8h30v8M14 30v-7h20v7M19 23v-6h10v6"/><path d="M24 3l1.8 4.2L30 9l-4.2 1.8L24 15l-1.8-4.2L18 9l4.2-1.8z" fill="#d9a441" stroke="none"/></g></svg>';
+// 7x3 is a marker size no real post image has: the page swaps in its own fallback art and text.
+const FALLBACK = '<svg xmlns="http://www.w3.org/2000/svg" width="7" height="3"><rect width="7" height="3" fill="#0b1430"/></svg>';
 const fallback = () => new Response(FALLBACK, { headers: { 'content-type': 'image/svg+xml' } });
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(APP).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
@@ -34,8 +36,8 @@ self.addEventListener('fetch', (e) => {
   if (u.hostname === 'pbs.twimg.com') { e.respondWith(image(req)); return; }
   if (u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then((r) => (r.ok ? r : caches.match('index.html'))).catch(() => caches.match('index.html')));
+    e.respondWith(fetch(req).then((r) => (r.ok ? r : caches.open(APP).then((c) => c.match('index.html')))).catch(() => caches.open(APP).then((c) => c.match('index.html'))));
     return;
   }
-  e.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
+  e.respondWith(caches.open(APP).then((c) => c.match(req)).then((hit) => hit || fetch(req)));
 });

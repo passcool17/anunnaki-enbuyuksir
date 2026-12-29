@@ -1,4 +1,5 @@
-const VERSION = '1.0.0';
+import { supported, voicesFor, onVoices, waitVoices, createReader } from './narration.js?v=1.1.0';
+const VERSION = '1.1.0';
 const DEFAULT_LANG = 'fr';
 const LANGS = ['fr', 'en'];
 const KEY = 'anunnaki.v1';
@@ -14,6 +15,9 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
   book: '<path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
 };
 function icon(n) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[n]; return s; }
@@ -28,9 +32,12 @@ function el(tag, attrs = {}, ...kids) {
 }
 const buzz = () => { try { navigator.vibrate?.(10); } catch {} };
 
-let store = { favs: [], read: [], chapter: 0, scroll: 0, lang: DEFAULT_LANG };
+let store = { favs: [], read: [], chapter: 0, scroll: 0, lang: DEFAULT_LANG, rate: 1, autoNext: false, voices: {} };
 try { Object.assign(store, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
 if (!LANGS.includes(store.lang)) store.lang = DEFAULT_LANG;
+const RATES = [0.8, 0.9, 1, 1.1, 1.2, 1.4];
+if (!RATES.includes(store.rate)) store.rate = 1;
+if (!store.voices || typeof store.voices !== 'object') store.voices = {};
 const qLang = new URLSearchParams(location.search).get('lang');
 if (LANGS.includes(qLang)) store.lang = qLang;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); return true; } catch { toast(t('storageFail')); return false; } }
@@ -47,7 +54,10 @@ const S = { tab: 'story', chapter: 0, q: '', theme: '', sort: 'new', mode: 'card
 
 async function getJSON(u) { const r = await fetch(u + '?v=' + VERSION); if (!r.ok) throw new Error(u); return r.json(); }
 async function load() {
-  view.replaceChildren(el('div', { role: 'status', 'aria-label': store.lang === 'fr' ? 'Chargement des posts' : 'Loading posts' }, el('div', { class: 'skel' }), el('div', { class: 'skel' })));
+  stopNarration();
+  const label = store.lang === 'fr' ? 'Chargement des posts' : 'Loading posts';
+  if ($('.loading', view)) $('.loading', view).setAttribute('aria-label', label);
+  else view.replaceChildren(el('div', { class: 'story loading', role: 'status', 'aria-label': label }, el('div', { class: 'skel skel-hero' }), el('div', { class: 'skel' }), el('div', { class: 'skel' })));
   try {
     const [posts, story, strings, content] = await Promise.all([getJSON('data/posts.json'), getJSON('data/story.json'), getJSON('strings/' + store.lang + '.json'), getJSON('data/content.' + store.lang + '.json')]);
     POSTS = posts.posts; STORY = story; T = strings; C = content;
@@ -66,13 +76,18 @@ function applyStrings() {
   document.querySelectorAll('[data-a]').forEach((n) => n.setAttribute('aria-label', t(n.dataset.a)));
 }
 function go(fn, top = true) {
+  stopNarration();
   const run = () => { fn(); render(); if (top) scrollTo(0, 0); };
-  if (document.startViewTransition && !reduce.matches) document.startViewTransition(run); else run();
+  if (document.startViewTransition && !reduce.matches) return document.startViewTransition(run).updateCallbackDone;
+  run(); return Promise.resolve();
 }
 function render() {
   document.querySelectorAll('[data-tab]').forEach((b) => (b.dataset.tab === S.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  stopNarration();
+  document.body.dataset.view = S.tab === 'story' ? (S.chapter ? 'chapter' : 'home') : S.tab;
   if (S.tab === 'story') view.replaceChildren(S.chapter ? chapterView(S.chapter) : storyHome());
   else view.replaceChildren(postsView());
+  reveal(view);
 }
 
 /* ---------- shared pieces ---------- */
@@ -95,6 +110,14 @@ function toggleFav(id) {
   if (i >= 0) toast(t('favRemoved'), () => { store.favs.push(id); save(); syncFav(id); if (S.tab === 'fav') render(); });
   if (S.tab === 'fav' && !sheet.open) render();
 }
+function watchImg(img, frame) {
+  const fail = () => frame.classList.add('failed');
+  img.addEventListener('error', fail);
+  // The service worker answers a missing image with a 7x3 marker.
+  img.addEventListener('load', () => { if (img.naturalWidth === 7 && img.naturalHeight === 3) fail(); });
+}
+function motif(cls = 'motif') { const m = $('.mark').cloneNode(true); m.setAttribute('class', cls); return m; }
+function divider() { return el('div', { class: 'divider', 'aria-hidden': 'true' }, motif()); }
 function media(p, eager = false) {
   return p.images.map((im) => {
     const img = el('img', { src: im.url + '?name=small', width: im.w, height: im.h, alt: t('imgAlt'), crossorigin: 'anonymous', decoding: 'async', referrerpolicy: 'no-referrer' });
@@ -102,7 +125,7 @@ function media(p, eager = false) {
     const fb = el('div', { class: 'fallback' }, $('.mark').cloneNode(true), el('span', {}, t('imgFail')));
     fb.firstChild.removeAttribute('class');
     const frame = el('div', { class: 'frame' }, img, fb);
-    img.addEventListener('error', () => frame.classList.add('failed'));
+    watchImg(img, frame);
     return el('figure', { class: 'media' }, frame, el('figcaption', { class: 'credit' }, el('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer' }, t('imgCredit'))));
   });
 }
@@ -117,7 +140,7 @@ function body(p) {
 function card(p, i) {
   return el('article', { class: 'card' + (i < 6 ? ' enter' : ' lazy'), style: i < 6 ? '--i:' + i : null, 'data-id': p.id },
     media(p, i === 0),
-    el('div', { class: 'card-in' }, body(p), el('div', { class: 'q-actions' }, xLink(p), el('span', { class: 'grow' }), favBtn(p))));
+    el('div', { class: 'card-in' }, body(p), el('div', { class: 'q-actions' }, xLink(p), el('span', { class: 'grow' }), cardListen(p), favBtn(p))));
 }
 function mini(p) {
   return el('li', {}, el('button', { type: 'button', 'data-open': p.id, onclick: () => openPost(p) }, el('time', { datetime: p.date }, fmtDate(p.date)), C.posts[p.id][0]));
@@ -127,20 +150,30 @@ function mini(p) {
 const chCount = (c) => c.blocks.flat().length + c.more.length;
 function openChapter(n, restore = false) {
   buzz();
-  go(() => {
+  const done = go(() => {
     S.tab = 'story'; S.chapter = n; store.chapter = n;
     if (!store.read.includes(n)) store.read.push(n);
     if (!restore) store.scroll = 0;
     save();
   }, !restore);
   if (restore) requestAnimationFrame(() => requestAnimationFrame(() => scrollTo(0, store.scroll || 0)));
+  return done;
+}
+function heroImg(p, eager) {
+  const im = p.images[0];
+  const img = el('img', { src: im.url + '?name=small', width: im.w, height: im.h, alt: eager ? t('imgAlt') : '', crossorigin: 'anonymous', decoding: 'async', referrerpolicy: 'no-referrer' });
+  if (eager) img.setAttribute('fetchpriority', 'high'); else img.setAttribute('loading', 'lazy');
+  return img;
 }
 function storyHome() {
   const total = STORY.chapters.length, done = store.read.length;
   const resume = store.chapter > 0;
   return el('section', { class: 'story' },
-    el('p', { class: 'lead' }, t('storyIntro')),
-    el('button', { class: 'btn primary cta', id: 'start', type: 'button', onclick: () => openChapter(resume ? store.chapter : 1, resume) }, icon('book'), resume ? t('resume', { n: store.chapter }) : t('start')),
+    el('div', { class: 'home-hero' },
+      motif('motif big'),
+      el('h2', {}, t('storyTitle')),
+      el('p', { class: 'lead' }, t('storyIntro')),
+      el('button', { class: 'btn primary cta', id: 'start', type: 'button', onclick: () => openChapter(resume ? store.chapter : 1, resume) }, icon('book'), resume ? t('resume', { n: store.chapter }) : t('start'))),
     el('div', { class: 'progress' }, el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'transform:scaleX(' + done / total + ')' })), el('span', {}, t('progress', { n: done, total }))),
     el('h2', { class: 'toc-title' }, t('toc')),
     el('ol', { class: 'toc' }, STORY.chapters.map((c, i) => {
@@ -148,36 +181,64 @@ function storyHome() {
       return el('li', { class: (store.read.includes(c.id) ? 'done ' : '') + (store.chapter === c.id ? 'here' : '') },
         el('button', { type: 'button', 'data-ch': c.id, onclick: () => openChapter(c.id) },
           el('span', { class: 'num' }, String(c.id)),
-          el('span', {}, el('span', { class: 'toc-t' }, cc.title), cc.era ? el('span', { class: 'toc-m' }, cc.era) : null, el('span', { class: 'toc-m' }, countLabel(chCount(c))))));
+          el('span', { class: 'toc-card' },
+            el('span', { class: 'toc-txt' }, el('span', { class: 'toc-t' }, cc.title), cc.era ? el('span', { class: 'toc-m toc-era' }, cc.era) : null, el('span', { class: 'toc-m' }, countLabel(chCount(c)))))));
     })),
     STORY.others.length ? el('div', { class: 'more' }, el('h3', {}, t('others')), el('ul', { class: 'mini' }, STORY.others.map((id) => mini(BY.get(id))))) : null);
 }
 function quoteBlock(p, eager) {
-  return el('article', { class: 'quote', 'data-id': p.id },
+  return el('article', { class: 'quote', 'data-id': p.id, id: 'q-' + p.id },
     el('div', { class: 'quote-in' },
       el('blockquote', { cite: p.url }, C.posts[p.id][1]),
       p.source ? el('p', { class: 'src' }, t('quoted', { s: p.source })) : null,
       el('p', { class: 'by' }, t('credit')),
       el('div', { class: 'q-actions' }, xLink(p), el('button', { class: 'btn', type: 'button', onclick: () => openPost(p) }, t('read')), el('span', { class: 'grow' }), favBtn(p))), media(p, eager));
 }
+function chapterHero(c, cc, n, total) {
+  const p = BY.get(c.hero);
+  const frame = el('div', { class: 'hero-frame' });
+  const fb = el('div', { class: 'fallback' }, motif('motif'), el('span', {}, t('imgFail')));
+  if (p?.images.length) { const img = heroImg(p, true); watchImg(img, frame); frame.append(img, fb); }
+  else { frame.classList.add('failed'); frame.append(fb); }
+  return el('header', { class: 'ch-head hero' },
+    frame,
+    el('div', { class: 'hero-in' },
+      el('div', { class: 'ch-kicker' }, el('span', {}, t('chapterOf', { n, total })), el('button', { class: 'btn', type: 'button', id: 'toc-btn', onclick: openToc }, icon('list'), t('toc'))),
+      el('div', { class: 'hero-title' },
+        el('span', { class: 'hero-num', 'aria-hidden': 'true' }, String(n).padStart(2, '0')),
+        el('h2', { id: 'ch' + n + '-title' }, cc.title),
+        cc.era ? el('p', { class: 'era' }, icon('clock'), cc.era) : null)),
+    p?.images.length ? el('div', { class: 'credit hero-credit' },
+      el('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer' }, t('imgCredit')),
+      xLink(p, 'hero-x')) : null);
+}
 function chapterView(n) {
   const c = STORY.chapters[n - 1], cc = C.chapters[n - 1], total = STORY.chapters.length;
   let first = true;
   const blocks = c.blocks.map((ids, i) => [
-    el('div', { class: 'prose' }, el('span', { class: 'prose-l' }, i === 0 ? t('prose') + ' — ' + t('proseHint') : t('prose')), el('p', {}, cc.prose[i])),
+    i > 0 ? divider() : null,
+    el('div', { class: 'prose', id: 'ch' + n + '-p' + (i + 1) }, el('span', { class: 'prose-l' }, i === 0 ? t('prose') + ' — ' + t('proseHint') : t('prose')), el('p', {}, cc.prose[i])),
     ...ids.map((id) => { const p = BY.get(id); const e = first && p.images.length > 0; if (e) first = false; return quoteBlock(p, e); }),
   ]);
   return el('section', { class: 'story', 'data-chapter': n },
-    el('header', { class: 'ch-head' },
-      el('div', { class: 'ch-kicker' }, el('span', {}, t('chapterOf', { n, total })), el('button', { class: 'btn', type: 'button', id: 'toc-btn', onclick: openToc }, icon('list'), t('toc'))),
-      el('h2', {}, cc.title),
-      cc.era ? el('p', { class: 'era' }, icon('clock'), cc.era) : null),
+    chapterHero(c, cc, n, total),
+    narrator(n),
     blocks,
     c.more.length ? el('div', { class: 'more' }, el('h3', {}, t('more', { n: c.more.length })), el('ul', { class: 'mini' }, c.more.map((id) => mini(BY.get(id))))) : null,
     el('div', { class: 'pager' },
       el('button', { class: 'btn', type: 'button', id: 'prev', disabled: n === 1, onclick: () => openChapter(n - 1) }, icon('left'), t('prev')),
       n < total ? el('button', { class: 'btn primary', type: 'button', id: 'next', onclick: () => openChapter(n + 1) }, t('next'), icon('right'))
         : el('button', { class: 'btn primary', type: 'button', id: 'next', onclick: () => go(() => (S.chapter = 0)) }, t('finish'))));
+}
+let io = null;
+function reveal(root) {
+  io?.disconnect(); io = null;
+  if (reduce.matches || !('IntersectionObserver' in window)) return;
+  io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('shown'); io.unobserve(e.target); } }, { rootMargin: '0px 0px -8% 0px' });
+  for (const q of root.querySelectorAll('.quote')) {
+    if (q.getBoundingClientRect().top < innerHeight) continue;
+    q.classList.add('reveal'); io.observe(q);
+  }
 }
 let scrollT;
 addEventListener('scroll', () => {
@@ -210,10 +271,11 @@ function postsView() {
     root.append(el('h2', { class: 'toc-title' }, t('tabFav')));
     if (!store.favs.length) { root.append(el('div', { class: 'state' }, el('h2', {}, t('favEmptyTitle')), el('p', {}, t('favEmptyBody')), el('button', { class: 'btn primary', type: 'button', onclick: () => setTab('posts') }, t('goPosts')))); return root; }
   } else {
+    root.append(el('h2', { class: 'toc-title posts-title' }, t('postsTitle')));
     const input = el('input', { type: 'search', id: 'q', placeholder: t('searchPh'), value: S.q, autocomplete: 'off', enterkeyhint: 'search' });
     let tm;
     input.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { S.q = input.value; S.limit = 12; fill(out); }, 150); });
-    root.append(el('div', { class: 'field' }, el('label', { for: 'q' }, t('searchLabel')), el('div', { class: 'search' }, icon('search'), input)));
+    root.append(el('div', { class: 'field field-q' }, el('label', { for: 'q' }, t('searchLabel')), el('div', { class: 'search' }, icon('search'), input)));
     const counts = {}; POSTS.forEach((p) => p.themes.forEach((k) => (counts[k] = (counts[k] || 0) + 1)));
     const chips = el('div', { class: 'chips', role: 'group', 'aria-label': t('themesLabel') });
     const mk = (k, label, n) => el('button', { class: 'chip', type: 'button', 'data-theme': k, 'aria-pressed': String(S.theme === k), onclick: (e) => {
@@ -227,11 +289,14 @@ function postsView() {
   const seg = el('div', { class: 'seg', role: 'group', 'aria-label': t('viewLabel') }, ['cards', 'timeline'].map((m) => el('button', { type: 'button', 'data-mode': m, 'aria-pressed': String(S.mode === m), onclick: () => {
     buzz(); S.mode = m; seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m))); fill(out);
   } }, t(m))));
-  root.append(el('div', { class: 'tools' }, el('div', { class: 'field' }, el('label', { for: 'sort' }, t('sortLabel')), sel), seg), out);
+  root.append(el('div', { class: 'tools' }, el('div', { class: 'field' }, el('label', { for: 'sort' }, t('sortLabel')), sel), seg));
+  if (!supported()) root.append(el('p', { class: 'narr-none', id: 'posts-novoice' }, t('noVoice')));
+  root.append(out);
   fill(out);
   return root;
 }
 function fill(out) {
+  stopNarration();
   const list = filtered();
   const head = el('p', { class: 'count', role: 'status' }, countLabel(list.length));
   if (!list.length) {
@@ -298,9 +363,148 @@ $('#about-btn').addEventListener('click', () => {
   openSheet(t('about'), el('div', { class: 'stack' },
     el('p', {}, t('aboutBody')),
     el('a', { class: 'btn', href: 'https://x.com/enbuyuksir', target: '_blank', rel: 'noopener noreferrer' }, icon('ext'), '@enbuyuksir'),
+    voicePicker(),
     other ? el('button', { class: 'btn', type: 'button', id: 'lang', lang: other, 'aria-label': t('langLabel'), onclick: () => { store.lang = other; save(); sheet.close(); load(); } }, t('lang')) : null,
     el('h3', {}, t('install')), el('p', {}, t('installAndroid')), el('p', {}, t('installIos'))));
 });
+
+/* ---------- narration ---------- */
+let lit = null;
+const reader = createReader({
+  lang: () => store.lang,
+  rate: () => store.rate,
+  voiceURI: () => store.voices[store.lang],
+  onState: (s, o) => syncNarr(s, o),
+  onItem: (it) => {
+    lit?.classList.remove('reading');
+    lit = it?.node || null;
+    if (!lit) return;
+    lit.classList.add('reading', 'shown');
+    if (reader.owner?.kind === 'chapter') {
+      const r = lit.getBoundingClientRect();
+      const bar = ($('#narr')?.offsetHeight || 0) + 12;
+      if (lit.tagName === 'H2') return;
+      if (r.top < bar || r.top > innerHeight * 0.5) scrollTo({ top: Math.max(0, r.top + scrollY - bar), behavior: reduce.matches ? 'auto' : 'smooth' });
+    }
+  },
+  onEnd: (o) => {
+    if (o?.kind !== 'chapter') return;
+    if (store.autoNext && o.n < STORY.chapters.length) {
+      const n = o.n + 1;
+      openChapter(n).then(() => { if (S.tab === 'story' && S.chapter === n && !document.hidden) playChapter(n); });
+    } else narrStatus(t('narrDone'));
+  },
+  onError: () => narrStatus(t('voiceFail')),
+});
+let pending = 0;
+function stopNarration() { pending++; reader.stop(); }
+function narrStatus(msg) { const s = $('#narr-status'); if (s) s.textContent = msg; }
+function syncNarr(s, o) {
+  if (o?.kind === 'card') {
+    const b = document.querySelector('[data-listen="' + o.id + '"]');
+    if (b) setCardBtn(b, s !== 'idle');
+    return;
+  }
+  const box = $('#narr');
+  if (!box) return;
+  const play = $('#narr-play'), stop = $('#narr-stop');
+  const key = s === 'playing' ? 'pause' : s === 'paused' ? 'resumeRead' : 'listen';
+  play.replaceChildren(icon(s === 'playing' ? 'pause' : 'play'), t(key));
+  play.setAttribute('aria-pressed', String(s === 'playing'));
+  stop.hidden = s === 'idle';
+  box.dataset.state = s;
+  narrStatus(s === 'playing' ? t('narrPlaying') : s === 'paused' ? t('narrPaused') : t('narrStopped'));
+}
+async function withVoice(fn, fail) {
+  const my = ++pending;
+  const list = await waitVoices(store.lang);
+  if (my !== pending || document.hidden) return;
+  if (!list.length) { fail(); return; }
+  fn();
+}
+function chapterItems(n) {
+  const c = STORY.chapters[n - 1], cc = C.chapters[n - 1];
+  const out = [{ node: document.getElementById('ch' + n + '-title'), text: cc.title }];
+  c.blocks.forEach((ids, i) => {
+    out.push({ node: document.getElementById('ch' + n + '-p' + (i + 1)), text: cc.prose[i] });
+    for (const id of ids) out.push({ node: document.getElementById('q-' + id), text: t('quoteCue') + ' ' + C.posts[id][1] });
+  });
+  return out;
+}
+function noVoice(box) {
+  box.dataset.state = 'none';
+  box.replaceChildren(el('p', { class: 'narr-none', id: 'narr-status', role: 'status' }, t('noVoice')));
+}
+function playChapter(n) {
+  const box = $('#narr');
+  if (!box) return;
+  withVoice(() => reader.start({ kind: 'chapter', n }, chapterItems(n)), () => noVoice(box));
+}
+function narrator(n) {
+  const box = el('section', { class: 'narr', id: 'narr', 'aria-label': t('narrLabel'), 'data-state': 'idle' });
+  if (!supported()) { noVoice(box); return box; }
+  const play = el('button', { class: 'btn primary', type: 'button', id: 'narr-play', 'aria-pressed': 'false', onclick: () => {
+    buzz();
+    if (reader.owner?.kind === 'chapter' && reader.state === 'playing') reader.pause();
+    else if (reader.owner?.kind === 'chapter' && reader.state === 'paused') reader.resume();
+    else playChapter(n);
+  } }, icon('play'), t('listen'));
+  const stop = el('button', { class: 'btn', type: 'button', id: 'narr-stop', hidden: true, onclick: () => { buzz(); stopNarration(); play.focus(); } }, icon('stop'), t('stop'));
+  const rate = el('select', { id: 'narr-rate', onchange: (e) => { store.rate = Number(e.target.value); save(); reader.restartChunk(); } },
+    RATES.map((r) => el('option', { value: String(r) }, r.toLocaleString(loc()) + '×')));
+  rate.value = String(store.rate);
+  const auto = el('input', { type: 'checkbox', id: 'narr-auto', onchange: (e) => { store.autoNext = e.target.checked; save(); } });
+  auto.checked = !!store.autoNext;
+  box.append(
+    el('div', { class: 'narr-row' }, play, stop, el('label', { class: 'narr-rate', for: 'narr-rate' }, el('span', {}, t('speed')), rate)),
+    el('label', { class: 'narr-auto', for: 'narr-auto' }, auto, el('span', {}, t('autoNext'))),
+    el('p', { class: 'narr-status', id: 'narr-status', role: 'status', 'aria-live': 'polite' }));
+  return box;
+}
+function setCardBtn(b, on) {
+  b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('aria-label', t(on ? 'cardStop' : 'cardListen'));
+  b.replaceChildren(icon(on ? 'stop' : 'play'));
+}
+function cardListen(p) {
+  if (!supported()) return null;
+  const b = el('button', { class: 'icon-btn listen', type: 'button', 'data-listen': p.id });
+  setCardBtn(b, false);
+  b.addEventListener('click', () => {
+    buzz();
+    if (reader.owner?.kind === 'card' && reader.owner.id === p.id) { stopNarration(); return; }
+    stopNarration();
+    const card = b.closest('.card');
+    withVoice(() => reader.start({ kind: 'card', id: p.id }, [
+      { node: $('.summary', card), text: C.posts[p.id][0] },
+      { node: $('blockquote', card), text: t('quoteCue') + ' ' + C.posts[p.id][1] },
+    ]), () => { document.querySelectorAll('[data-listen]').forEach((x) => x.remove()); const r = $('#results'); if (r && !$('#posts-novoice')) r.before(el('p', { class: 'narr-none', id: 'posts-novoice', role: 'status' }, t('noVoice'))); });
+  });
+  return b;
+}
+function voicePicker() {
+  const box = el('div', { class: 'field voice' });
+  const draw = () => {
+    const list = voicesFor(store.lang);
+    if (!list.length) { box.replaceChildren(el('p', { class: 'narr-none' }, t('noVoice'))); return; }
+    const sel = el('select', { id: 'voice', onchange: (e) => { store.voices[store.lang] = e.target.value; save(); reader.restartChunk(); } },
+      el('option', { value: '' }, t('voiceAuto') + ' (' + list[0].name + ')'),
+      list.map((v) => el('option', { value: v.voiceURI }, v.name + ' (' + v.lang + ')')));
+    const saved = store.voices[store.lang];
+    sel.value = list.some((v) => v.voiceURI === saved) ? saved : '';
+    box.replaceChildren(el('label', { for: 'voice' }, t('voiceLabel')), sel);
+  };
+  draw();
+  voicePicker.redraw = () => { if (box.isConnected) draw(); };
+  return box;
+}
+onVoices(() => {
+  voicePicker.redraw?.();
+  const box = $('#narr');
+  if (box?.dataset.state === 'none' && voicesFor(store.lang).length && S.chapter) box.replaceWith(narrator(S.chapter));
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopNarration(); });
+addEventListener('pagehide', stopNarration);
 
 /* ---------- toast, tabs, boot ---------- */
 let toastT;

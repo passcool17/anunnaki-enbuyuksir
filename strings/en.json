@@ -69,7 +69,7 @@
  "about": "About",
  "aboutBody": "Summaries and quotes are translated from the public posts of @enbuyuksir on X that mention Anunnaki, collected on 29 December 2026. Repeated posts are shown once. Images belong to @enbuyuksir and load from X; those you have seen stay available offline.",
  "footer": "Source: @enbuyuksir on X. Likes as of 29 December 2026.",
- "version": "Version 1.0.0",
+ "version": "Version 1.1.0",
  "offline": "You are offline. Posts and images you have already seen are still here.",
  "themes": {
   "source": "True Source",
@@ -84,5 +84,25 @@
   "jesus": "Jesus and Gnosticism",
   "matrix": "Matrix and Archons",
   "today": "Today and the return"
- }
+ },
+ "storyTitle": "The story of the Anunnaki",
+ "postsTitle": "All posts",
+ "narrLabel": "Narration",
+ "listen": "Listen",
+ "pause": "Pause",
+ "resumeRead": "Resume",
+ "stop": "Stop",
+ "speed": "Speed",
+ "autoNext": "Continue to the next chapter",
+ "narrPlaying": "Reading aloud",
+ "narrPaused": "Paused",
+ "narrDone": "End of the reading",
+ "narrStopped": "Reading stopped",
+ "noVoice": "No reading voice on this device",
+ "voiceFail": "The reading voice stopped. Tap Listen to try again.",
+ "quoteCue": "Quote from @enbuyuksir.",
+ "cardListen": "Listen to this post",
+ "cardStop": "Stop listening to this post",
+ "voiceLabel": "Reading voice",
+ "voiceAuto": "Automatic"
 }

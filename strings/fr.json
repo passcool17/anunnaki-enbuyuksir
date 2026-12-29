@@ -69,7 +69,7 @@
  "about": "À propos",
  "aboutBody": "Les résumés et les citations sont traduits des posts publics de @enbuyuksir sur X qui mentionnent Anunnaki, recueillis le 29 décembre 2026. Les posts répétés ne sont montrés qu’une fois. Les images appartiennent à @enbuyuksir et se chargent depuis X ; celles que tu as vues restent disponibles hors ligne.",
  "footer": "Source : @enbuyuksir sur X. Nombre de j’aime au 29 décembre 2026.",
- "version": "Version 1.0.0",
+ "version": "Version 1.1.0",
  "offline": "Tu es hors ligne. Les posts et les images déjà vues sont encore là.",
  "themes": {
   "source": "Vraie Source",
@@ -84,5 +84,25 @@
   "jesus": "Jésus et gnosticisme",
   "matrix": "Matrice et Archontes",
   "today": "Aujourd’hui et le retour"
- }
+ },
+ "storyTitle": "L’histoire des Anunnaki",
+ "postsTitle": "Tous les posts",
+ "narrLabel": "Narration",
+ "listen": "Écouter",
+ "pause": "Pause",
+ "resumeRead": "Reprendre",
+ "stop": "Arrêter",
+ "speed": "Vitesse",
+ "autoNext": "Continuer au chapitre suivant",
+ "narrPlaying": "Lecture en cours",
+ "narrPaused": "En pause",
+ "narrDone": "Fin de la lecture",
+ "narrStopped": "Lecture arrêtée",
+ "noVoice": "Aucune voix de lecture sur cet appareil",
+ "voiceFail": "La voix de lecture s’est arrêtée. Touche Écouter pour réessayer.",
+ "quoteCue": "Citation de @enbuyuksir.",
+ "cardListen": "Écouter ce post",
+ "cardStop": "Arrêter la lecture de ce post",
+ "voiceLabel": "Voix de lecture",
+ "voiceAuto": "Automatique"
 }
