@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { validate } from './explore-data.mjs';
 const ROOT = new URL('../', import.meta.url).pathname;
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const json = (f) => JSON.parse(read(f));
@@ -51,6 +52,9 @@ for (const ch of story.chapters) {
   ok(hp && hp.images.length && [...ch.blocks.flat(), ...ch.more].includes(ch.hero), 'hero image from its chapter ' + ch.id);
 }
 for (const x of data.posts) for (const im of x.images) ok(!(im.w === 7 && im.h === 3), 'no real image has marker size');
+
+const xbad = validate(json('data/explore.json'), Object.fromEntries(langs.map((l) => [l, json('data/explore.' + l + '.json')])), data, story);
+ok(!xbad.length, 'explore data ' + xbad.slice(0, 5).join(', '));
 
 // browser
 const req = createRequire(import.meta.url);
@@ -111,6 +115,7 @@ ok(sl.length === 1 || sl.at(-1) > 1, 'subtitle has no lone last word ' + sl);
 ok(await p.evaluate(() => document.documentElement.lang) === def, 'default language');
 ok(await p.isVisible('.notice'), 'notice visible');
 ok((await p.$$('.toc [data-ch]')).length === story.chapters.length, 'toc');
+ok(await p.evaluate(() => document.querySelector('[data-ch="1"]').getBoundingClientRect().bottom <= document.querySelector('.tabs').getBoundingClientRect().top), 'first chapter above fold');
 await overflow('home'); await taps('home'); await a11y('home'); await shot('01-home');
 await p.click('#start'); await p.waitForSelector('[data-chapter="1"]');
 ok((await p.$$('.quote')).length === story.chapters[0].blocks.flat().length, 'chapter quotes');
@@ -121,7 +126,11 @@ await p.waitForFunction(() => { const i = document.querySelector('.hero-frame im
 const hc = await p.$$eval('.hero-credit a', (as) => as.map((a) => [a.textContent, a.href]));
 ok(hc.length === 2 && hc[0][0] === S.imgCredit && hc[1][0] === S.viewX && hc.every((x) => x[1].endsWith(story.chapters[0].hero)), 'hero credited and linked');
 ok(await p.$('#narr-play') !== null, 'narration player present');
+ok(!(await p.$('#q-' + story.chapters[0].hero + ' .media')), 'hero image not repeated in its quote');
 await overflow('chapter'); await taps('chapter'); await a11y('chapter'); await shot('02-chapter');
+await p.click('[data-tab=story]'); await p.waitForSelector('#start');
+ok((await p.textContent('.progress span')) === S.progress1.replace('{total}', story.chapters.length), 'singular progress label');
+await p.click('#start'); await p.waitForSelector('[data-chapter="1"]');
 await p.click('#next'); await p.waitForSelector('[data-chapter="2"]');
 await p.click('#toc-btn'); await p.waitForSelector('#sheet[open]'); await shot('03-toc');
 await p.click('.toc-sheet li:nth-child(7) button'); await p.waitForSelector('[data-chapter="7"]');

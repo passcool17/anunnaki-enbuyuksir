@@ -1,5 +1,7 @@
-import { supported, voicesFor, onVoices, waitVoices, createReader } from './narration.js?v=1.1.0';
-const VERSION = '1.1.0';
+import { supported, voicesFor, onVoices, waitVoices, createReader } from './narration.js?v=1.2.0';
+import { createExplore } from './explore.js?v=1.2.0';
+import { drawQuote, toBlob, SIZES } from './share.js?v=1.2.0';
+const VERSION = '1.2.0';
 const DEFAULT_LANG = 'fr';
 const LANGS = ['fr', 'en'];
 const KEY = 'anunnaki.v1';
@@ -18,6 +20,15 @@ const ICONS = {
   play: '<path d="M7 4.5v15l12-7.5z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  down: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/>',
+  graph: '<circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="m10.5 7.6-4 8.8M13.5 7.6l4 8.8"/>',
+  map: '<path d="M14.1 5.6 9.9 3.4a2 2 0 0 0-1.8 0L3.6 5.7A1 1 0 0 0 3 6.6v12.8a1 1 0 0 0 1.4.9l3.7-1.9a2 2 0 0 1 1.8 0l4.2 2.2a2 2 0 0 0 1.8 0l4.5-2.3a1 1 0 0 0 .6-.9V4.6a1 1 0 0 0-1.4-.9l-3.7 1.9a2 2 0 0 1-1.8 0zM15 5.8v15M9 3.2v15"/>',
+  quiz: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
   book: '<path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
 };
 function icon(n) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[n]; return s; }
@@ -32,17 +43,18 @@ function el(tag, attrs = {}, ...kids) {
 }
 const buzz = () => { try { navigator.vibrate?.(10); } catch {} };
 
-let store = { favs: [], read: [], chapter: 0, scroll: 0, lang: DEFAULT_LANG, rate: 1, autoNext: false, voices: {} };
+let store = { favs: [], read: [], chapter: 0, scroll: 0, lang: DEFAULT_LANG, rate: 1, autoNext: false, voices: {}, quiz: {} };
 try { Object.assign(store, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
 if (!LANGS.includes(store.lang)) store.lang = DEFAULT_LANG;
 const RATES = [0.8, 0.9, 1, 1.1, 1.2, 1.4];
 if (!RATES.includes(store.rate)) store.rate = 1;
 if (!store.voices || typeof store.voices !== 'object') store.voices = {};
+if (!store.quiz || typeof store.quiz !== 'object' || Array.isArray(store.quiz)) store.quiz = {};
 const qLang = new URLSearchParams(location.search).get('lang');
 if (LANGS.includes(qLang)) store.lang = qLang;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); return true; } catch { toast(t('storageFail')); return false; } }
 
-let T = {}, C = null, POSTS = [], BY = new Map(), STORY = null;
+let T = {}, C = null, POSTS = [], BY = new Map(), STORY = null, X = null, XT = null;
 const t = (k, v = {}) => String(T[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
 const loc = () => (store.lang === 'fr' ? 'fr-CA' : 'en-CA');
 const fmtDate = (d) => new Date(d).toLocaleDateString(loc(), { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'America/Toronto' });
@@ -50,7 +62,7 @@ const fmtMonth = (d) => new Date(d).toLocaleDateString(loc(), { year: 'numeric',
 const num = (n) => n.toLocaleString(loc());
 const countLabel = (n) => (n === 1 ? t('count1') : t('count', { n: num(n) }));
 
-const S = { tab: 'story', chapter: 0, q: '', theme: '', sort: 'new', mode: 'cards', limit: 12 };
+const S = { tab: 'story', chapter: 0, q: '', theme: '', sort: 'new', mode: 'cards', limit: 12, sec: '', quiz: 0, lexq: '', srcq: '', relK: '' };
 
 async function getJSON(u) { const r = await fetch(u + '?v=' + VERSION); if (!r.ok) throw new Error(u); return r.json(); }
 async function load() {
@@ -59,8 +71,8 @@ async function load() {
   if ($('.loading', view)) $('.loading', view).setAttribute('aria-label', label);
   else view.replaceChildren(el('div', { class: 'story loading', role: 'status', 'aria-label': label }, el('div', { class: 'skel skel-hero' }), el('div', { class: 'skel' }), el('div', { class: 'skel' })));
   try {
-    const [posts, story, strings, content] = await Promise.all([getJSON('data/posts.json'), getJSON('data/story.json'), getJSON('strings/' + store.lang + '.json'), getJSON('data/content.' + store.lang + '.json')]);
-    POSTS = posts.posts; STORY = story; T = strings; C = content;
+    const [posts, story, strings, content, ex, ext] = await Promise.all([getJSON('data/posts.json'), getJSON('data/story.json'), getJSON('strings/' + store.lang + '.json'), getJSON('data/content.' + store.lang + '.json'), getJSON('data/explore.json'), getJSON('data/explore.' + store.lang + '.json')]);
+    POSTS = posts.posts; STORY = story; T = strings; C = content; X = ex; XT = ext;
     BY = new Map(POSTS.map((p) => [p.id, p]));
     applyStrings();
     render();
@@ -86,6 +98,7 @@ function render() {
   stopNarration();
   document.body.dataset.view = S.tab === 'story' ? (S.chapter ? 'chapter' : 'home') : S.tab;
   if (S.tab === 'story') view.replaceChildren(S.chapter ? chapterView(S.chapter) : storyHome());
+  else if (S.tab === 'explore') view.replaceChildren(explore.view());
   else view.replaceChildren(postsView());
   reveal(view);
 }
@@ -130,7 +143,7 @@ function media(p, eager = false) {
   });
 }
 function meta(p) {
-  return el('div', { class: 'meta' }, el('time', { datetime: p.date }, fmtDate(p.date)), el('span', {}, icon('heart'), t('likes', { n: num(p.likes) })), p.reply ? el('span', {}, t('reply')) : null);
+  return el('div', { class: 'meta' }, el('time', { datetime: p.date }, fmtDate(p.date)), el('span', {}, icon('heart'), p.likes === 1 ? t('likes1') : t('likes', { n: num(p.likes) })), p.reply ? el('span', {}, t('reply')) : null);
 }
 function tags(p) { return el('ul', { class: 'tags' }, p.themes.map((k) => el('li', {}, T.themes[k]))); }
 function body(p) {
@@ -140,7 +153,7 @@ function body(p) {
 function card(p, i) {
   return el('article', { class: 'card' + (i < 6 ? ' enter' : ' lazy'), style: i < 6 ? '--i:' + i : null, 'data-id': p.id },
     media(p, i === 0),
-    el('div', { class: 'card-in' }, body(p), el('div', { class: 'q-actions' }, xLink(p), el('span', { class: 'grow' }), cardListen(p), favBtn(p))));
+    el('div', { class: 'card-in' }, body(p), el('div', { class: 'q-actions' }, xLink(p), el('span', { class: 'grow' }), shareBtn(p), cardListen(p), favBtn(p))));
 }
 function mini(p) {
   return el('li', {}, el('button', { type: 'button', 'data-open': p.id, onclick: () => openPost(p) }, el('time', { datetime: p.date }, fmtDate(p.date)), C.posts[p.id][0]));
@@ -174,7 +187,7 @@ function storyHome() {
       el('h2', {}, t('storyTitle')),
       el('p', { class: 'lead' }, t('storyIntro')),
       el('button', { class: 'btn primary cta', id: 'start', type: 'button', onclick: () => openChapter(resume ? store.chapter : 1, resume) }, icon('book'), resume ? t('resume', { n: store.chapter }) : t('start'))),
-    el('div', { class: 'progress' }, el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'transform:scaleX(' + done / total + ')' })), el('span', {}, t('progress', { n: done, total }))),
+    el('div', { class: 'progress' }, el('div', { class: 'bar', 'aria-hidden': 'true' }, el('i', { style: 'transform:scaleX(' + done / total + ')' })), el('span', {}, t(done === 1 ? 'progress1' : 'progress', { n: done, total }))),
     el('h2', { class: 'toc-title' }, t('toc')),
     el('ol', { class: 'toc' }, STORY.chapters.map((c, i) => {
       const cc = C.chapters[i];
@@ -182,17 +195,17 @@ function storyHome() {
         el('button', { type: 'button', 'data-ch': c.id, onclick: () => openChapter(c.id) },
           el('span', { class: 'num' }, String(c.id)),
           el('span', { class: 'toc-card' },
-            el('span', { class: 'toc-txt' }, el('span', { class: 'toc-t' }, cc.title), cc.era ? el('span', { class: 'toc-m toc-era' }, cc.era) : null, el('span', { class: 'toc-m' }, countLabel(chCount(c)))))));
+            el('span', { class: 'toc-txt' }, el('span', { class: 'toc-t' }, cc.title), cc.era ? el('span', { class: 'toc-m toc-era' }, cc.era) : null, el('span', { class: 'toc-m' }, countLabel(chCount(c))), store.quiz[c.id] != null ? el('span', { class: 'toc-m best' }, t('quizBest', { n: store.quiz[c.id], total: X.quiz[c.id].length })) : null))));
     })),
     STORY.others.length ? el('div', { class: 'more' }, el('h3', {}, t('others')), el('ul', { class: 'mini' }, STORY.others.map((id) => mini(BY.get(id))))) : null);
 }
-function quoteBlock(p, eager) {
+function quoteBlock(p, eager, hero) {
   return el('article', { class: 'quote', 'data-id': p.id, id: 'q-' + p.id },
     el('div', { class: 'quote-in' },
       el('blockquote', { cite: p.url }, C.posts[p.id][1]),
       p.source ? el('p', { class: 'src' }, t('quoted', { s: p.source })) : null,
       el('p', { class: 'by' }, t('credit')),
-      el('div', { class: 'q-actions' }, xLink(p), el('button', { class: 'btn', type: 'button', onclick: () => openPost(p) }, t('read')), el('span', { class: 'grow' }), favBtn(p))), media(p, eager));
+      el('div', { class: 'q-actions' }, xLink(p), el('button', { class: 'btn', type: 'button', onclick: () => openPost(p) }, t('read')), el('span', { class: 'grow' }), shareBtn(p), favBtn(p)), hero ? el('p', { class: 'hero-ref' }, t('heroRef')) : null), hero ? media(p, eager).slice(1) : media(p, eager));
 }
 function chapterHero(c, cc, n, total) {
   const p = BY.get(c.hero);
@@ -218,12 +231,14 @@ function chapterView(n) {
   const blocks = c.blocks.map((ids, i) => [
     i > 0 ? divider() : null,
     el('div', { class: 'prose', id: 'ch' + n + '-p' + (i + 1) }, el('span', { class: 'prose-l' }, i === 0 ? t('prose') + ' — ' + t('proseHint') : t('prose')), el('p', {}, cc.prose[i])),
-    ...ids.map((id) => { const p = BY.get(id); const e = first && p.images.length > 0; if (e) first = false; return quoteBlock(p, e); }),
+    ...ids.map((id) => { const p = BY.get(id); const hero = id === c.hero; const e = first && !hero && p.images.length > 0; if (e) first = false; return quoteBlock(p, e, hero); }),
   ]);
   return el('section', { class: 'story', 'data-chapter': n },
     chapterHero(c, cc, n, total),
     narrator(n),
     blocks,
+    el('div', { class: 'quiz-cta' }, el('button', { class: 'btn', type: 'button', id: 'quiz-cta', onclick: () => explore.startQuiz(n) }, icon('quiz'), t('quizStart')),
+      store.quiz[n] != null ? el('span', { class: 'toc-m best' }, t('quizBest', { n: store.quiz[n], total: X.quiz[n].length })) : null),
     c.more.length ? el('div', { class: 'more' }, el('h3', {}, t('more', { n: c.more.length })), el('ul', { class: 'mini' }, c.more.map((id) => mini(BY.get(id))))) : null,
     el('div', { class: 'pager' },
       el('button', { class: 'btn', type: 'button', id: 'prev', disabled: n === 1, onclick: () => openChapter(n - 1) }, icon('left'), t('prev')),
@@ -323,16 +338,23 @@ function fill(out) {
 
 /* ---------- sheet ---------- */
 const sheet = $('#sheet');
-let opener = null;
-function openSheet(title, content) {
-  opener = document.activeElement;
+let opener = null, stack = [], current = null;
+function showSheet(title, content) {
+  current = { title, content };
   $('#sheet-title').textContent = title;
-  $('#sheet-body').replaceChildren(...[content].flat(3).filter(Boolean));
+  const back = stack.length ? el('button', { class: 'btn sheet-back', type: 'button', id: 'sheet-back', onclick: () => { const prev = stack.pop(); showSheet(prev.title, prev.content); $('#sheet-body').scrollTop = prev.top; } }, icon('left'), t('sheetBack')) : null;
+  $('#sheet-body').replaceChildren(...[back, content].flat(3).filter(Boolean));
+  $('#sheet-body').scrollTop = 0;
+}
+function openSheet(title, content) {
+  if (sheet.open) { stack.push({ ...current, top: $('#sheet-body').scrollTop }); showSheet(title, content); $('#sheet-close').focus({ preventScroll: true }); return; }
+  opener = document.activeElement; stack = [];
+  showSheet(title, content);
   sheet.style.transform = '';
   sheet.showModal();
   $('#sheet-body').scrollTop = 0;
 }
-sheet.addEventListener('close', () => { sheet.style.transform = ''; if (S.tab === 'fav') render(); else if (opener?.isConnected) opener.focus({ preventScroll: true }); });
+sheet.addEventListener('close', () => { stack = []; current = null; sheet.style.transform = ''; if (S.tab === 'fav') render(); else if (opener?.isConnected) opener.focus({ preventScroll: true }); });
 $('#sheet-close').addEventListener('click', () => sheet.close());
 if (!('closedBy' in HTMLDialogElement.prototype)) {
   sheet.addEventListener('click', (e) => {
@@ -351,7 +373,7 @@ for (const h of [$('#grip'), $('.sheet-head')]) {
 }
 function openPost(p) {
   buzz();
-  openSheet(T.themes[p.themes[0]], [media(p), body(p), el('div', { class: 'q-actions' }, xLink(p, 'btn primary'), el('span', { class: 'grow' }), favBtn(p)),
+  openSheet(T.themes[p.themes[0]], [media(p), body(p), el('div', { class: 'q-actions' }, xLink(p, 'btn primary'), el('span', { class: 'grow' }), shareBtn(p), favBtn(p)),
     el('div', { class: 'q-actions' }, el('button', { class: 'btn', type: 'button', onclick: () => { sheet.close(); openChapter(p.chapter); } }, icon('book'), t('inChapter', { n: p.chapter })))]);
 }
 function openToc() {
@@ -359,6 +381,7 @@ function openToc() {
 }
 $('#about-btn').addEventListener('click', () => {
   if (!C) return;
+  stopNarration();
   const other = LANGS.find((l) => l !== store.lang);
   openSheet(t('about'), el('div', { class: 'stack' },
     el('p', {}, t('aboutBody')),
@@ -367,6 +390,50 @@ $('#about-btn').addEventListener('click', () => {
     other ? el('button', { class: 'btn', type: 'button', id: 'lang', lang: other, 'aria-label': t('langLabel'), onclick: () => { store.lang = other; save(); sheet.close(); load(); } }, t('lang')) : null,
     el('h3', {}, t('install')), el('p', {}, t('installAndroid')), el('p', {}, t('installIos'))));
 });
+
+/* ---------- share ---------- */
+function shareBtn(p) { return el('button', { class: 'icon-btn share', type: 'button', 'data-share': p.id, 'aria-label': t('share'), onclick: () => openShare(p) }, icon('share')); }
+function openShare(p) {
+  buzz();
+  let format = 'portrait', file = null, objUrl = null, gen = 0;
+  const img = el('img', { class: 'share-img', id: 'share-img', alt: t('shareAlt'), width: SIZES.portrait[0], height: SIZES.portrait[1], hidden: true });
+  const status = el('p', { class: 'count', id: 'share-status', role: 'status' });
+  const canShare = (f) => { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [f] })); } catch { return false; } };
+  const saveFile = () => {
+    if (!file) return;
+    const link = el('a', { href: objUrl, download: file.name });
+    document.body.append(link); link.click(); link.remove();
+  };
+  const go1 = el('button', { class: 'btn primary', type: 'button', id: 'share-go', disabled: true, onclick: async () => {
+    buzz();
+    if (!file) return;
+    if (canShare(file)) {
+      try { await navigator.share({ files: [file], title: t('shareApp'), text: t('shareCredit') + ' ' + p.url }); return; }
+      catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    saveFile();
+  } }, icon('share'), t('shareGo'));
+  const dl = el('button', { class: 'btn', type: 'button', id: 'share-dl', disabled: true, onclick: () => { buzz(); saveFile(); } }, icon('down'), t('shareSave'));
+  const make = async () => {
+    const my = ++gen;
+    file = null; go1.disabled = dl.disabled = true; status.textContent = t('shareBusy');
+    try {
+      const cv = await drawQuote({ text: C.posts[p.id][1], url: p.url, lang: store.lang, format, credit: t('shareCredit'), belief: t('shareBelief'), app: t('shareApp') });
+      const blob = await toBlob(cv);
+      if (my !== gen) return;
+      file = new File([blob], 'anunnaki-' + p.id + '-' + format + '.png', { type: 'image/png' });
+      if (objUrl) URL.revokeObjectURL(objUrl);
+      objUrl = URL.createObjectURL(blob);
+      img.width = cv.width; img.height = cv.height; img.src = objUrl; img.hidden = false; img.dataset.format = format;
+      status.textContent = ''; go1.disabled = dl.disabled = false;
+    } catch { if (my === gen) status.textContent = t('shareFail'); }
+  };
+  const seg = el('div', { class: 'seg', role: 'group', 'aria-label': t('shareFormat') }, ['portrait', 'landscape'].map((f) => el('button', { type: 'button', 'data-format': f, 'aria-pressed': String(f === format), onclick: () => {
+    buzz(); format = f; seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.format === f))); make();
+  } }, t(f))));
+  openSheet(t('shareTitle'), el('div', { class: 'stack share-box' }, seg, img, status, el('div', { class: 'wrap-row' }, go1, dl)));
+  make();
+}
 
 /* ---------- narration ---------- */
 let lit = null;
@@ -455,9 +522,15 @@ function narrator(n) {
   rate.value = String(store.rate);
   const auto = el('input', { type: 'checkbox', id: 'narr-auto', onchange: (e) => { store.autoNext = e.target.checked; save(); } });
   auto.checked = !!store.autoNext;
+  const opts = el('div', { class: 'narr-opts', id: 'narr-opts', hidden: true },
+    el('label', { class: 'narr-rate', for: 'narr-rate' }, el('span', {}, t('speed')), rate),
+    el('label', { class: 'narr-auto', for: 'narr-auto' }, auto, el('span', {}, t('autoNext'))));
+  const more = el('button', { class: 'icon-btn', type: 'button', id: 'narr-more', 'aria-expanded': 'false', 'aria-controls': 'narr-opts', 'aria-label': t('narrMore'), onclick: () => {
+    buzz(); opts.hidden = !opts.hidden; more.setAttribute('aria-expanded', String(!opts.hidden));
+  } }, icon('sliders'));
   box.append(
-    el('div', { class: 'narr-row' }, play, stop, el('label', { class: 'narr-rate', for: 'narr-rate' }, el('span', {}, t('speed')), rate)),
-    el('label', { class: 'narr-auto', for: 'narr-auto' }, auto, el('span', {}, t('autoNext'))),
+    el('div', { class: 'narr-row' }, play, stop, more),
+    opts,
     el('p', { class: 'narr-status', id: 'narr-status', role: 'status', 'aria-live': 'polite' }));
   return box;
 }
@@ -517,10 +590,13 @@ function toast(msg, undo) {
 function setTab(tab) {
   buzz();
   if (tab === S.tab && tab === 'story') { go(() => (S.chapter = 0)); return; }
+  if (tab === S.tab && tab === 'explore') { go(() => { S.sec = ''; S.quiz = 0; }); return; }
   go(() => { S.tab = tab; S.limit = 12; });
 }
 document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => C && setTab(b.dataset.tab)));
 const net = () => ($('#offline').hidden = navigator.onLine);
 addEventListener('online', net); addEventListener('offline', net); net();
+const explore = createExplore({ el, t, icon, buzz, fold, S, store, save, go, num, countLabel, mini, motif, openSheet, openPost, openChapter, closeSheet: () => sheet.close(),
+  X: () => X, XT: () => XT, BY: () => BY, C: () => C, STORY: () => STORY });
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 load();

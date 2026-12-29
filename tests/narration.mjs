@@ -87,7 +87,9 @@ try {
   {
     const { ctx, p } = await open({ ms: 40 });
     await chapter(p);
+    await p.click('#narr-more');
     await p.selectOption('#narr-rate', '1.2');
+    await p.click('#narr-more');
     await p.click('#narr-play');
     ok(await p.getAttribute('#narr-play', 'aria-pressed') === 'true', 'aria-pressed while playing');
     await p.waitForFunction(() => document.querySelector('#narr').dataset.state === 'idle' && window.__tts.spoken.length > 3, null, { timeout: 30000 });
@@ -131,13 +133,23 @@ try {
     ok(await active(p) === 0 && await state(p) === 'idle', 'stop on hidden tab');
     await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); });
 
+    // about sheet
+    await p.click('#narr-play'); await p.waitForFunction(() => window.__tts.active === 1);
+    const barH = await p.evaluate(() => document.querySelector('#narr').getBoundingClientRect().height);
+    ok(barH <= 90, 'collapsed narration bar <= 90px (' + Math.round(barH) + ')');
+    await p.click('#about-btn'); await p.waitForSelector('#sheet[open]');
+    ok(await active(p) === 0 && await state(p) === 'idle', 'stop when About opens');
+    await p.keyboard.press('Escape'); await p.waitForSelector('#sheet:not([open])', { state: 'attached' });
+
     // chapter change
     await p.click('#narr-play'); await p.waitForFunction(() => window.__tts.active === 1);
     await p.click('#next'); await p.waitForSelector('[data-chapter="2"]');
     ok(await active(p) === 0 && await state(p) === 'idle', 'stop on chapter change');
 
     // continue to next chapter
+    await p.click('#narr-more');
     await p.check('#narr-auto');
+    await p.click('#narr-more');
     await p.evaluate(() => { window.__tts.ms = 5; window.__tts.spoken.length = 0; });
     await p.click('#narr-play');
     await p.waitForSelector('[data-chapter="3"]', { timeout: 30000 });
