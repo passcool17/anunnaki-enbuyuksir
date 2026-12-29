@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Anunnaki : les posts d’En Büyük Sır</title>
+<meta name="description" content="Les posts de @enbuyuksir sur les Anunnaki, traduits du turc et assemblés en une histoire chronologique.">
+<meta name="theme-color" content="#1d2a3a">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Anunnaki">
+<meta property="og:locale" content="fr_CA">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Anunnaki : les posts d’En Büyük Sır">
+<meta property="og:description" content="Les posts de @enbuyuksir sur les Anunnaki, traduits du turc et assemblés en une histoire chronologique.">
+<meta property="og:url" content="https://passcool17.github.io/anunnaki-enbuyuksir/">
+<meta property="og:image" content="https://passcool17.github.io/anunnaki-enbuyuksir/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Anunnaki">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Anunnaki : les posts d’En Büyük Sır">
+<meta name="twitter:description" content="Les posts de @enbuyuksir sur les Anunnaki, traduits du turc et assemblés en une histoire chronologique.">
+<meta name="twitter:image" content="https://passcool17.github.io/anunnaki-enbuyuksir/og-card.png">
+<link rel="preload" href="fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://pbs.twimg.com" crossorigin>
+<link rel="stylesheet" href="css/app.css?v=1.0.0">
+<script type="module" src="js/app.js?v=1.0.0"></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M4 38h40M9 38v-8h30v8M14 30v-7h20v7M19 23v-6h10v6"/><path d="M24 3l1.8 4.2L30 9l-4.2 1.8L24 15l-1.8-4.2L18 9l4.2-1.8z" class="star"/></svg>
+    <div class="brand"><h1 data-t="h1">Anunnaki</h1><p data-t="sub">Les posts d’En Büyük Sır, traduits du turc</p></div>
+    <button type="button" class="icon-btn" id="about-btn" data-a="about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></button>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  <aside class="notice" role="note"><strong data-t="noticeTitle">Des croyances, pas des faits.</strong> <span data-t="notice">Ce sont les croyances et les affirmations de @enbuyuksir et des écrivains qu’il cite. Ce ne sont pas des faits établis.</span></aside>
+  <p class="offline" id="offline" role="status" hidden data-t="offline"></p>
+  <div id="view"></div>
+</main>
+<footer class="foot"><p data-t="footer"></p><p data-t="version"></p></footer>
+<nav class="tabs" data-a="tabsLabel">
+  <button type="button" data-tab="story"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg><span data-t="tabStory"></span></button>
+  <button type="button" data-tab="posts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg><span data-t="tabPosts"></span></button>
+  <button type="button" data-tab="fav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg><span data-t="tabFav"></span></button>
+</nav>
+<dialog id="sheet" closedby="any" aria-labelledby="sheet-title">
+  <div class="sheet-grip" id="grip" aria-hidden="true"><span></span></div>
+  <div class="sheet-head"><h2 id="sheet-title"></h2><button type="button" class="icon-btn" id="sheet-close" data-a="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <div class="sheet-body" id="sheet-body"></div>
+</dialog>
+<div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button type="button" id="toast-undo" data-t="undo"></button></div>
+</body>
+</html>
